@@ -33,6 +33,7 @@ namespace OmenSuperHub {
     static float GPUTemp = 40;
     static float CPUPower = 0;
     static float GPUPower = 0;
+    static int lastFan1Speed = 0, lastFan2Speed = 0;
     static int DBVersion = 2, countDB = 0, countDBInit = 5, tryTimes = 0, CPULimitDB = 25;
     static int textSize = 48;
     static int countRestore = 0, gpuClock = 0;
@@ -50,6 +51,7 @@ namespace OmenSuperHub {
     static System.Windows.Forms.Timer checkFloatingTimer, optimiseTimer;
     static NotifyIcon trayIcon;
     static FloatingForm floatingForm;
+    static readonly object _lock = new object();
 
     [STAThread]
     static void Main(string[] args) {
@@ -90,15 +92,41 @@ namespace OmenSuperHub {
 
         // Main loop to query CPU and GPU temperature every second
         fanControlTimer = new System.Threading.Timer((e) => {
-          int fanSpeed1 = GetFanSpeedForTemperature(0) / 100;
-          int fanSpeed2 = GetFanSpeedForTemperature(1) / 100;
-          if (monitorFan) {
-            if (fanSpeed1 != fanSpeedNow[0] || fanSpeed2 != fanSpeedNow[1]) {
-              SetFanLevel(fanSpeed1, fanSpeed2);
+
+          lock (_lock) // 额外的线程安全保护
+{
+            try {
+
+              int fanSpeed1 = GetFanSpeedForTemperature(0) / 100;
+              int fanSpeed2 = GetFanSpeedForTemperature(1) / 100;
+
+              if (fanSpeed1 == 0 || fanSpeed2 == 0) {
+                fanSpeed1 = fanSpeed2 = 0;
+              } else {
+                if (Math.Abs(fanSpeed1 - lastFan1Speed) < 5
+                || Math.Abs(fanSpeed2 - lastFan2Speed) < 5) {
+                  return;
+                }
+              }
+
+              if (monitorFan) {
+                if (fanSpeed1 != fanSpeedNow[0] || fanSpeed2 != fanSpeedNow[1]) {
+                  SetFanLevel(fanSpeed1, fanSpeed2);
+                }
+              } else {
+                if (lastFan1Speed != fanSpeed1 || lastFan2Speed != fanSpeed2) {
+                  SetFanLevel(fanSpeed1, fanSpeed2);
+                }
+              }
+              lastFan1Speed = fanSpeed1;
+              lastFan2Speed = fanSpeed2;
+            } finally {
+              // 任务完成后，设置下一次触发（延迟1秒，然后单次执行）
+              fanControlTimer?.Change(1000, Timeout.Infinite);
             }
-          } else
-            SetFanLevel(fanSpeed1, fanSpeed2);
-        }, null, 100, 1000);
+          }
+
+        }, null, 100, Timeout.Infinite);
 
         getOmenKeyTask();
         checkFloatingTimer = new System.Windows.Forms.Timer();
@@ -491,7 +519,7 @@ namespace OmenSuperHub {
         SetCpuPowerLimit(254);
         SaveConfig("CpuPower");
       }, true));
-      for (int power = 20; power <= 120; power += 10) {
+      for (int power = 10; power <= 120; power += 10) {
         int currentPower = power;  // 创建一个局部变量，保存当前的 power 值
         cpuPowerMenu.DropDownItems.Add(CreateMenuItem(power + " W", "cpuPowerGroup", (s, e) => {
           cpuPower = currentPower + " W";
@@ -1624,7 +1652,7 @@ namespace OmenSuperHub {
               UpdateCheckedState("cpuPowerGroup", "最大");
             } else if (cpuPower.Contains(" W")) {
               int value = int.Parse(cpuPower.Replace(" W", "").Trim());
-              if (value > 10 && value <= 254) {
+              if (value >= 5 && value <= 254) {
                 SetCpuPowerLimit((byte)value);
                 UpdateCheckedState("cpuPowerGroup", cpuPower);
               }
