@@ -100,7 +100,7 @@ namespace OmenSuperHub {
               int fanSpeed1 = GetFanSpeedForTemperature(0) / 100;
               int fanSpeed2 = GetFanSpeedForTemperature(1) / 100;
 
-              if (fanSpeed1 == 0 || fanSpeed2 == 0) {
+              if (fanSpeed1 < 9 || fanSpeed2 < 9) { //低于900转，直接归零
                 fanSpeed1 = fanSpeed2 = 0;
               } else {
                 if (Math.Abs(fanSpeed1 - lastFan1Speed) < 5
@@ -693,7 +693,7 @@ namespace OmenSuperHub {
       trayIcon.ContextMenuStrip.Items.Add(CreateMenuItem("退出", null, (s, e) => Exit(), false));
 
       // Initialize tooltip update timer
-      tooltipUpdateTimer = new System.Timers.Timer(1000); // Set interval to 1 second
+      tooltipUpdateTimer = new System.Timers.Timer(3000); // Set interval to 3 second
       tooltipUpdateTimer.Elapsed += (s, e) => UpdateTooltip();
       tooltipUpdateTimer.AutoReset = true; // Ensure the timer keeps running
       tooltipUpdateTimer.Start();
